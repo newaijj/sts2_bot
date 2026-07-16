@@ -1,0 +1,3 @@
+[submodule "sts2-cli-bot"]
+	path = sts2-cli-bot
+	url = https://github.com/newaijj/sts2-cli-bot
