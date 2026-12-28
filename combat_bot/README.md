@@ -47,9 +47,9 @@ fine-tuning, and combining networks did not add anything measurable (see
 3. Weak moves are dropped, the rest get more worlds, and the network's move is
    replaced only by one that beats it by more than the noise.
 
-This takes about 1 to 2 seconds for a move it checks, on one thread. The Fool
-uses its own network (`fool_e2e_v0115_d330_ema0999`), the others share
-`allchar_e2e_d11000_ema0999`.
+A move it checks takes about 2 to 3 seconds on one thread, a whole fight about
+30. The Fool uses its own network (`fool_e2e_v0115_d330_ema0999`), the others
+share `allchar_e2e_d11000_ema0999`.
 
 A fight's end is worth 0 if lost. If won it is worth 1, plus 0.005 for every HP
 gained (or minus for HP lost). A potion counts as 10 HP; gold, max HP, stolen
@@ -84,5 +84,5 @@ environment's Python.
 - `$PY bench/make_scenarios.py OUT.jsonl --start 1000000 --n 1000`: new fights (0 to 399 are the development panel, 100000 to 100399 the test panel)
 - `$PY train/train.py runs/NAME ROWS.bin`, with rows from `bench --dump ROWS.bin`
 
-A fight is one JSON object on one line: character, act, floor, encounter, room, deck, relics, potions,
-HP, max HP and gold. See `Scenario` in `engine/src/fight.rs`.
+A fight is one JSON object on one line: character, act, floor, encounter, room,
+deck, relics, potions, HP, max HP and gold. See `Scenario` in `engine/src/fight.rs`.
