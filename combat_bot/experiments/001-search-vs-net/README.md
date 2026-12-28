@@ -35,3 +35,25 @@ below. `strong` beats `search` by the same rule. Otherwise it is a null.
 **Decision.** If a search arm passes, it becomes the teacher for training and
 the play-time player. If neither passes, more search is not the way forward on
 arbitrary decks and training on results comes first.
+
+## Result (2026-12-28)
+
+400 fights, about 45 minutes with 6 threads. Per-fight records: `results.jsonl`.
+Differences are paired by fight, with standard errors in brackets.
+
+| arm | wins | utility | HP change when won | win rate vs `net` | utility vs `net` | seconds per fight, one thread |
+|---|---|---|---|---|---|---|
+| `net` | 71.8% | 0.628 | -17.4 | | | 0.1 |
+| `search` | 75.2% | 0.672 | -15.1 | +3.5 points (1.3) | +0.044 (0.010) | 10.9 |
+| `strong` | 77.0% | 0.689 | -14.7 | +5.2 points (1.5) | +0.061 (0.012) | 30.1 |
+
+`strong` against `search`: +1.8 points (0.9), utility +0.017 (0.008), 2.3
+standard errors.
+
+By the read rule both search arms pass, and `strong` passes against `search`,
+though only just. `strong` is the player to beat. The gain is larger on "wild"
+decks (+0.085, 0.017) than on "drift" decks (+0.036, 0.015). Boss fights are the
+weak spot: 37.5% for `net`, 47.5% for `strong`.
+
+These fights are random, not decks a good player would bring, so the win rates
+say how the players compare and not how often a real run would be won.
