@@ -19,3 +19,18 @@ search could switch at every decision and with more worlds. Otherwise stop here.
 **Stage 2, only if stage 1 passes.** Let the search try each network's move with
 that network finishing the fight, beside the present candidates, and compare
 with `strong` on the development panel by the rule of 001.
+
+
+## Result (2026-12-28)
+
+Stage 1, 400 fights in 12 worlds with three networks, no errors. Mean utility:
+`allchar-d11000` 0.623, `ironclad` 0.609, `allchar-d4500` 0.610.
+
+Choosing the network per fight on six worlds and scoring on the other six:
+utility +0.001 (0.003), win rate -0.1 points (0.3), against always using ours.
+Choosing on 3 or 9 worlds, or between two networks only, gives the same.
+
+**Null, stopped at stage 1.** No fight-long plan of one network is reliably
+better than another's: which one wins a given fight is luck of the draw. With
+007 this closes the idea of getting more from upstream's other Ironclad
+networks.
