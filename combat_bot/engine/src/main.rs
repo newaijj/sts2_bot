@@ -1,6 +1,8 @@
 //! `combat-bot check WEIGHTS SEEDS`            the batched forward against upstream's, and its speed
 //! `combat-bot bench WEIGHTS OUT.jsonl ...`    play a panel of fights with several configurations
 //!
+//! WEIGHTS is one `.e2ew` file, or several joined by commas, whose logits are averaged.
+//!
 //! `bench` options: `--runs START:N` (every fight of greedy full runs),
 //! `--per-run K` (keep K fights of each run), `--scenarios FILE.jsonl`,
 //! `--limit N`, `--threads N`, `--repeat N`, `--dump FILE` (training rows), and one `--config NAME=JSON` for
@@ -84,6 +86,7 @@ fn check(nets: &Nets, seeds: usize) -> R<()> {
     println!("{seeds} greedy runs in {:.1}s, {wins} won; {} fight starts", t.elapsed().as_secs_f64(), rows.len());
     let toks: usize = rows.iter().map(|r| r.sec.len()).sum();
     println!("tokens per row: {:.0}", toks as f64 / rows.len() as f64);
+    if nets.fast.len() > 1 { return Err("check: one network at a time".into()); }
     let t = Instant::now();
     let slow: Vec<Vec<f32>> = rows.iter().map(|r| nets.up.try_logits(r)).collect::<R<_>>()?;
     println!("upstream forward: {:.2} ms/row", 1e3 * t.elapsed().as_secs_f64() / rows.len() as f64);
@@ -92,7 +95,7 @@ fn check(nets: &Nets, seeds: usize) -> R<()> {
         let mut worst = 0.0f32;
         let mut same = 0;
         for (r, s) in rows.chunks(b).zip(slow.chunks(b)) {
-            for (a, s) in nets.fast.logits(r)?.iter().zip(s) {
+            for (a, s) in nets.logits(r)?.iter().zip(s) {
                 same += usize::from(fight::argmax(a) == fight::argmax(s));
                 for (x, y) in a.iter().zip(s) { worst = worst.max((x - y).abs()); }
             }
@@ -101,7 +104,7 @@ fn check(nets: &Nets, seeds: usize) -> R<()> {
     }
     let t = Instant::now();
     let reps = 8;
-    par(8, reps * rows.len() / 32, nets, |i| { let a = (i * 32) % (rows.len() - 32); nets.fast.logits(&rows[a..a + 32]).map(|_| ()) });
+    par(8, reps * rows.len() / 32, nets, |i| { let a = (i * 32) % (rows.len() - 32); nets.logits(&rows[a..a + 32]).map(|_| ()) });
     println!("8 threads, batch 32: {:.2} ms/row overall", 1e3 * t.elapsed().as_secs_f64() / ((reps * rows.len() / 32) * 32) as f64);
     Ok(())
 }

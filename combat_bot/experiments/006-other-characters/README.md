@@ -22,6 +22,9 @@ standard errors for each character.
 standard errors above `net`'s and the win rate is not lower. Pooled over all
 800, the same.
 
-**Decision.** Where it helps, `strong` is that character's player. The Fool is
-the first place to try training, whatever comes out, since the network has never
-seen its cards.
+**Decision.** Where it helps, `strong` is that character's player.
+
+**Change before the run.** Upstream also publishes a network trained on The Fool
+on v0.115.0 (`fool-v0115`, MIT). Without search it wins 60.0% of The Fool's 160
+fights against 46.2% for ours (utility +0.127, se 0.024), so both arms use it
+for The Fool. The other four keep `allchar`.

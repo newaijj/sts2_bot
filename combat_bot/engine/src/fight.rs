@@ -19,17 +19,40 @@ pub type R<T> = Result<T, String>;
 /// The game build fights are simulated on.
 pub const RUN_BUILD: GameVersion = GameVersion::V0_115_0;
 
-/// Both views of the network: upstream's (its header names the tables the
-/// tokenizer reads) and the batched forward.
+/// The networks that play, all reading the same input: upstream's view of the
+/// first (its header names the tables the tokenizer reads) and the batched
+/// forward of each.
 pub struct Nets {
     pub up: E2eNet,
-    pub fast: FastNet,
+    pub fast: Vec<FastNet>,
 }
 
 impl Nets {
+    /// `path` is one `.e2ew` file or several joined by commas.
     pub fn load(path: &str) -> R<Self> {
-        let b = std::fs::read(path).map_err(|e| format!("{path}: {e}"))?;
-        Ok(Self { up: E2eNet::from_bytes(&b)?, fast: FastNet::from_bytes(&b)? })
+        let mut up: Option<E2eNet> = None;
+        let mut fast = Vec::new();
+        for p in path.split(',') {
+            let b = std::fs::read(p).map_err(|e| format!("{p}: {e}"))?;
+            let n = E2eNet::from_bytes(&b)?;
+            if up.as_ref().is_some_and(|u| u.build().ok() != n.build().ok()) { return Err(format!("{p}: reads another build's tables")); }
+            up.get_or_insert(n);
+            fast.push(FastNet::from_bytes(&b)?);
+        }
+        Ok(Self { up: up.ok_or("no weights")?, fast })
+    }
+
+    /// The networks' logits, averaged.
+    pub fn logits(&self, rows: &[PolicyRow]) -> R<Vec<Vec<f32>>> {
+        let mut out = self.fast[0].logits(rows)?;
+        for n in &self.fast[1..] {
+            for (a, b) in out.iter_mut().zip(n.logits(rows)?) {
+                for (x, y) in a.iter_mut().zip(b) { *x += y; }
+            }
+        }
+        let k = 1.0 / self.fast.len() as f32;
+        if self.fast.len() > 1 { for x in out.iter_mut().flatten() { *x *= k; } }
+        Ok(out)
     }
 }
 
@@ -129,7 +152,7 @@ pub fn capture_run(nets: &Nets, seed: i64, character: &str) -> R<(Vec<Start>, bo
                     }
                 }
                 let row: PolicyRow = encode_for(&nets.up, &d, env.rm(), &mut cache)?.into();
-                let l = nets.fast.logits(std::slice::from_ref(&row))?;
+                let l = nets.logits(std::slice::from_ref(&row))?;
                 step = env.step(argmax(&l[0]));
             }
         }
@@ -264,7 +287,7 @@ impl<'a> Roller<'a> {
         }
         if live.is_empty() { return Ok(Vec::new()); }
         *evals += rows.len();
-        Ok(live.into_iter().zip(self.nets.fast.logits(&rows)?).collect())
+        Ok(live.into_iter().zip(self.nets.logits(&rows)?).collect())
     }
 }
 

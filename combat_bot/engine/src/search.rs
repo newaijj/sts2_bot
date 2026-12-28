@@ -79,7 +79,7 @@ fn mean(v: &[f64]) -> f64 { v.iter().sum::<f64>() / v.len().max(1) as f64 }
 /// `plan` is what the last choice meant to play from here.
 pub fn choose(nets: &Nets, fight: &mut Fight, base: &Baseline, cfg: &Config, key: u64, plan: &[String], st: &mut Stats) -> R<Choice> {
     let row: PolicyRow = encode(fight)?.into();
-    let logits = nets.fast.logits(std::slice::from_ref(&row))?.remove(0);
+    let logits = nets.logits(std::slice::from_ref(&row))?.remove(0);
     let probs = softmax(&logits);
     let net = crate::fight::argmax(&logits);
     st.decisions += 1;
