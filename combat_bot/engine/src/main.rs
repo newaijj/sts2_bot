@@ -51,13 +51,16 @@ fn play(nets: &Nets, start: &Start, cfg: &Config, world: u64, dump: Option<&dump
     let base = Baseline::of(&f.cs);
     let mut st = Stats::default();
     let mut n = 0u64;
+    let mut plan = Vec::new();
     while f.pending().is_some() && n < 1000 {
-        let c = choose(nets, &mut f, &base, cfg, fnv(&start.id) ^ (world << 40) ^ n, &mut st)?;
+        let c = choose(nets, &mut f, &base, cfg, fnv(&start.id) ^ (world << 40) ^ n, &plan, &mut st)?;
         // Every searched decision, and one in four of the others.
         if let Some(d) = dump {
             if !c.edge.is_empty() || n % 4 == 0 { d.write(fnv(&start.id), f.base.room, f.base.act, &c)?; }
         }
+        let round = f.cs.round;
         f.apply_class(c.class)?;
+        plan = if f.cs.round == round { c.tail } else { Vec::new() };
         n += 1;
     }
     let end = base.end(&f.cs, &cfg.prices);

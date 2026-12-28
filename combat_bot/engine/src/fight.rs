@@ -204,55 +204,142 @@ impl Baseline {
     }
 }
 
-struct Branch { cs: CombatState, ilog: IntentLog, stop: Stop, steps: usize }
+/// A first move, and the moves planned after it. The network plays on from the
+/// first planned move that is not on offer.
+#[derive(Clone, Debug)]
+pub struct Line { pub class: usize, pub tail: Vec<String> }
 
-/// The fight played on from one decision: each of `cands` in each world of
-/// `seeds`, the network choosing after that. `[candidate][world]`.
-///
-/// `blindfold_root` redraws everything the player cannot see (draw order and
-/// every random stream) from the world's seed, so no candidate is judged on
-/// hidden information.
-pub fn rollouts(nets: &Nets, fight: &Fight, base: &Baseline, prices: &Prices, cands: &[usize], seeds: &[u64], max_steps: usize, evals: &mut usize) -> R<Vec<Vec<End>>> {
-    let p = fight.pending().ok_or("rollouts: the fight is over")?;
-    let b = &fight.base;
-    let max_hp = i64::from(b.rm.run_state.max_hp);
-    let go = |cs: &mut CombatState, ilog: &mut IntentLog| advance(cs, ilog, b.room, b.act, b.floor, max_hp, MAX_SEARCH_STEPS);
-    let mut br = Vec::with_capacity(cands.len() * seeds.len());
-    for &c in cands {
-        let ai = p.d.members[c][0];
-        for &s in seeds {
-            let mut cs = fight.cs.clone();
-            sts2_core::blindfold::blindfold_root(&mut cs, s);
-            let mut ilog = fight.ilog.clone();
-            apply_legal(&mut cs, &p.d.actions, ai)?;
-            let stop = go(&mut cs, &mut ilog)?;
-            br.push(Branch { cs, ilog, stop, steps: 0 });
-        }
+struct Branch { cs: CombatState, ilog: IntentLog, stop: Stop, steps: usize, line: usize, at: usize }
+
+fn is_end_turn(key: &str) -> bool { key.starts_with("[\"end") }
+
+/// The offered class a planned move means. Ending the turn is numbered by its
+/// place in the list, which differs between hands.
+pub fn find_class(p: &Pending, key: &str) -> Option<usize> {
+    p.d.members.iter().position(|m| { let k = &p.d.keys[m[0]]; k == key || is_end_turn(k) && is_end_turn(key) })
+}
+
+struct Roller<'a> { nets: &'a Nets, fight: &'a Fight, p: &'a Pending, max_hp: i64 }
+
+impl<'a> Roller<'a> {
+    fn new(nets: &'a Nets, fight: &'a Fight) -> R<Self> {
+        let p = fight.pending().ok_or("rollouts: the fight is over")?;
+        Ok(Self { nets, fight, p, max_hp: i64::from(fight.base.rm.run_state.max_hp) })
     }
-    let mut fb = b.clone();
-    loop {
+
+    fn go(&self, cs: &mut CombatState, ilog: &mut IntentLog) -> R<Stop> {
+        let b = &self.fight.base;
+        advance(cs, ilog, b.room, b.act, b.floor, self.max_hp, MAX_SEARCH_STEPS)
+    }
+
+    /// The fight after `class` in the world of `seed`.
+    fn branch(&self, class: usize, seed: u64, line: usize) -> R<Branch> {
+        let mut cs = self.fight.cs.clone();
+        sts2_core::blindfold::blindfold_root(&mut cs, seed);
+        let mut ilog = self.fight.ilog.clone();
+        apply_legal(&mut cs, &self.p.d.actions, self.p.d.members[class][0])?;
+        let stop = self.go(&mut cs, &mut ilog)?;
+        Ok(Branch { cs, ilog, stop, steps: 0, line, at: 0 })
+    }
+
+    fn step(&self, x: &mut Branch, class: usize) -> R<()> {
+        let Stop::Decision(p) = &x.stop else { return Ok(()) };
+        apply_legal(&mut x.cs, &p.d.actions, p.d.members[class][0])?;
+        x.stop = self.go(&mut x.cs, &mut x.ilog)?;
+        x.steps += 1;
+        Ok(())
+    }
+
+    /// The network's logits for the branches of `which` that await a decision.
+    fn ask(&self, fb: &mut FightBase, br: &mut [Branch], mut which: impl FnMut(&Branch) -> bool, evals: &mut usize) -> R<Vec<(usize, Vec<f32>)>> {
         let mut live = Vec::new();
         let mut rows: Vec<PolicyRow> = Vec::new();
         for (i, x) in br.iter_mut().enumerate() {
-            if x.steps >= max_steps { continue; }
+            if !which(x) { continue; }
             if let Stop::Decision(p) = &mut x.stop {
                 rows.push(fb.encode(p, &x.cs, false)?.into());
                 live.push(i);
             }
         }
-        if live.is_empty() { break; }
+        if live.is_empty() { return Ok(Vec::new()); }
         *evals += rows.len();
-        let logits = nets.fast.logits(&rows)?;
-        for (&i, l) in live.iter().zip(&logits) {
-            let x = &mut br[i];
-            let Stop::Decision(p) = &x.stop else { continue };
-            let ai = p.d.members[argmax(l)][0];
-            apply_legal(&mut x.cs, &p.d.actions, ai)?;
-            x.stop = go(&mut x.cs, &mut x.ilog)?;
-            x.steps += 1;
+        Ok(live.into_iter().zip(self.nets.fast.logits(&rows)?).collect())
+    }
+}
+
+/// The fight played on from one decision: each of `lines` in each world of
+/// `seeds`, the network choosing after the planned moves. `[line][world]`.
+///
+/// `blindfold_root` redraws everything the player cannot see (draw order and
+/// every random stream) from the world's seed, so no line is judged on hidden
+/// information.
+pub fn rollouts(nets: &Nets, fight: &Fight, base: &Baseline, prices: &Prices, lines: &[&Line], seeds: &[u64], max_steps: usize, evals: &mut usize) -> R<Vec<Vec<End>>> {
+    let r = Roller::new(nets, fight)?;
+    let mut br = Vec::with_capacity(lines.len() * seeds.len());
+    for (i, l) in lines.iter().enumerate() {
+        for &s in seeds { br.push(r.branch(l.class, s, i)?); }
+    }
+    let mut fb = fight.base.clone();
+    loop {
+        for x in &mut br {
+            // A plan is for this turn only.
+            while x.at < lines[x.line].tail.len() && x.steps < max_steps && x.cs.round == fight.cs.round {
+                let Stop::Decision(p) = &x.stop else { break };
+                let Some(c) = find_class(p, &lines[x.line].tail[x.at]) else { x.at = usize::MAX; break };
+                r.step(x, c)?;
+                x.at += 1;
+            }
         }
+        let l = r.ask(&mut fb, &mut br, |x| x.steps < max_steps, evals)?;
+        if l.is_empty() { break; }
+        for (i, l) in l { r.step(&mut br[i], argmax(&l))?; }
     }
     Ok(br.chunks(seeds.len()).map(|w| w.iter().map(|x| base.end(&x.cs, prices)).collect()).collect())
+}
+
+/// Ways to play the rest of this turn, drawn from the network's own preferences
+/// flattened by each of `temps`, in the one world of `seed`. Lines that reach
+/// the same state as an earlier one, or as the network's own play after one of
+/// the moves in `known`, are left out.
+pub fn sample_lines(nets: &Nets, fight: &Fight, probs: &[f64], known: &[usize], temps: &[f64], seed: u64, evals: &mut usize) -> R<Vec<Line>> {
+    let r = Roller::new(nets, fight)?;
+    let round = fight.cs.round;
+    let mut z = seed;
+    let mut unit = || { z = z.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407); (z >> 33) as f64 / (1u64 << 31) as f64 };
+    let mut draw = |w: Vec<f64>| {
+        let mut u = unit() * w.iter().sum::<f64>();
+        w.iter().position(|x| { u -= x; u <= 0.0 }).unwrap_or(0)
+    };
+    let mut lines: Vec<Line> = known.iter().map(|&class| Line { class, tail: Vec::new() }).collect();
+    for t in temps { lines.push(Line { class: draw(probs.iter().map(|p| p.powf(1.0 / t)).collect()), tail: Vec::new() }); }
+    let mut br: Vec<Branch> = lines.iter().enumerate().map(|(i, l)| r.branch(l.class, seed, i)).collect::<R<_>>()?;
+    let mut fb = fight.base.clone();
+    let mut hash = vec![0u64; br.len()];
+    loop {
+        // A turn is over when its end is chosen: the state before it is what
+        // the line reached.
+        let l = r.ask(&mut fb, &mut br, |x| x.at == 0 && x.steps < 30 && x.cs.round == round, evals)?;
+        if l.is_empty() { break; }
+        for (i, l) in l {
+            let c = if i < known.len() { argmax(&l) } else {
+                let t = temps[i - known.len()];
+                let m = l.iter().copied().fold(f32::MIN, f32::max);
+                draw(l.iter().map(|x| (f64::from(x - m) / t).exp()).collect())
+            };
+            let Stop::Decision(p) = &br[i].stop else { continue };
+            let key = p.d.keys[p.d.members[c][0]].clone();
+            let end = is_end_turn(&key);
+            lines[i].tail.push(key);
+            if end { hash[i] = sts2_core::tt_hash_v2(&br[i].cs); br[i].at = 1; } else { r.step(&mut br[i], c)?; }
+        }
+    }
+    let mut seen = std::collections::HashSet::new();
+    let mut out = Vec::new();
+    for (i, l) in lines.into_iter().enumerate() {
+        let h = if hash[i] == 0 { sts2_core::tt_hash_v2(&br[i].cs) } else { hash[i] };
+        if seen.insert(h) && i >= known.len() { out.push(l); }
+    }
+    Ok(out)
 }
 
 /// Encode a fight's pending decision for the network.
