@@ -30,6 +30,10 @@ pub struct Config {
     pub rounds: Vec<usize>,
     /// Standard errors by which a challenger must beat the network's pick.
     pub z: f64,
+    /// CHEATS: judge moves in the fight's real future (draw order and dice)
+    /// instead of resampled ones. Not a player: it measures how much of what
+    /// is lost could have been won by knowing the future. Use one world.
+    pub peek: bool,
     /// Moves after which a rollout is cut off (and counts as lost).
     pub steps: usize,
     pub prices: Prices,
@@ -37,7 +41,7 @@ pub struct Config {
 
 impl Default for Config {
     fn default() -> Self {
-        Self { greedy: false, p_skip: 0.95, p_skip_hard: 0.999, top_m: 4, potion: true, plans: 0, temps: (1.5, 3.0), rounds: vec![4, 8], z: 1.0, steps: 200, prices: Prices::default() }
+        Self { greedy: false, p_skip: 0.95, p_skip_hard: 0.999, top_m: 4, potion: true, plans: 0, temps: (1.5, 3.0), rounds: vec![4, 8], z: 1.0, peek: false, steps: 200, prices: Prices::default() }
     }
 }
 
@@ -102,7 +106,7 @@ pub fn choose(nets: &Nets, fight: &mut Fight, base: &Baseline, cfg: &Config, key
     cands.extend(moves.iter().map(|&class| Line { class, tail: Vec::new() }));
     if cfg.plans > 0 {
         let temps: Vec<f64> = (0..cfg.plans).map(|i| if i % 2 == 0 { cfg.temps.0 } else { cfg.temps.1 }).collect();
-        cands.extend(sample_lines(nets, fight, &choice.probs, &moves, &temps, mix(key, u64::MAX) >> 33, &mut st.evals)?);
+        cands.extend(sample_lines(nets, fight, cfg.peek, &choice.probs, &moves, &temps, mix(key, u64::MAX) >> 33, &mut st.evals)?);
     }
     if cands.len() < 2 { return Ok(choice); }
     st.searched += 1;
@@ -114,7 +118,7 @@ pub fn choose(nets: &Nets, fight: &mut Fight, base: &Baseline, cfg: &Config, key
         let seeds: Vec<u64> = (0..n as u64).map(|j| mix(key, world + j) >> 33).collect();
         world += n as u64;
         let cs: Vec<&Line> = alive.iter().map(|&i| &cands[i]).collect();
-        let ends = rollouts(nets, fight, base, &cfg.prices, &cs, &seeds, cfg.steps, &mut st.evals)?;
+        let ends = rollouts(nets, fight, cfg.peek, base, &cfg.prices, &cs, &seeds, cfg.steps, &mut st.evals)?;
         st.rollouts += cs.len() * n;
         for (&i, e) in alive.iter().zip(&ends) {
             u[i].extend(e.iter().map(|e| e.utility));

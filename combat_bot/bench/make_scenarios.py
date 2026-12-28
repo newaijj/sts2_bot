@@ -7,6 +7,10 @@ and upgrades, sized like a real run's at that act. Half are "wild" decks drawn
 from the whole card pool. Relics, potions, HP and gold are random too, and
 every encounter of the three acts can come up. Deterministic per index, so
 ranges of `--start` give separate development and test panels.
+
+Drifted decks of the other characters carry the relic their deck is built
+around (Cracked Core, Bound Phylactery ...). Ironclad's do not carry Burning
+Blood, which only heals after the fight.
 """
 
 import argparse
@@ -21,7 +25,22 @@ sys.path.insert(0, str(UP / "sts2-pycli/python"))
 import parity_fuzz_scenario as pf  # noqa: E402
 
 GAME = "v0.115.0"
-STARTERS = {"Ironclad": ["STRIKE_IRONCLAD"] * 5 + ["DEFEND_IRONCLAD"] * 4 + ["BASH"]}
+
+
+def basics(name: str, strikes: int, defends: int, *rest: str) -> list[str]:
+    return [f"STRIKE_{name}"] * strikes + [f"DEFEND_{name}"] * defends + list(rest)
+
+
+STARTERS = {
+    "Ironclad": basics("IRONCLAD", 5, 4, "BASH"),
+    "Silent": basics("SILENT", 5, 5, "NEUTRALIZE", "SURVIVOR"),
+    "Defect": basics("DEFECT", 4, 4, "ZAP", "DUALCAST"),
+    "Regent": basics("REGENT", 4, 4, "FALLING_STAR", "VENERATE"),
+    "Necrobinder": basics("NECROBINDER", 4, 4, "BODYGUARD", "UNLEASH"),
+    "Fool": basics("FOOL", 5, 4, "FOOLISH_SHOT"),
+}
+STARTER_RELIC = {"Silent": "RING_OF_THE_SNAKE", "Defect": "CRACKED_CORE", "Regent": "DIVINE_RIGHT",
+                 "Necrobinder": "BOUND_PHYLACTERY", "Fool": "SONG_BOW"}
 FILES = {1: ["act1_overgrowth", "act1_underdocks"], 2: ["act2_hive"], 3: ["act3_glory"]}
 
 
@@ -51,15 +70,18 @@ def make(i: int, character: str, enc: dict, cards: list[str], relics: list[str],
         deck.append("ASCENDERS_BANE")
     deck = [c + "+1" if c != "ASCENDERS_BANE" and r.random() < up else c for c in deck]
     max_hp = r.randint(60, 100)
+    fixed = [] if wild or character not in STARTER_RELIC else [STARTER_RELIC[character]]
     lo, hi = [(2, 14), (18, 31), (35, 47)][act - 1]
-    return {
-        "id": f"{'wild' if wild else 'drift'}{i}", "seed": 1_000_000 + i, "character": character,
+    scenario = {
+        "id": ("" if character == "Ironclad" else character.lower() + "-") + f"{'wild' if wild else 'drift'}{i}", "seed": 1_000_000 + i, "character": character,
         "act": act, "floor": hi if room == "boss" else r.randint(lo, hi - 1),
         "encounter": r.choice(enc[(act, room)]), "room": room, "deck": deck,
         "relics": r.sample(relics, r.randint(*[(1, 5), (4, 10), (7, 16)][act - 1])),
         "potions": r.sample(potions, r.choices([0, 1, 2, 3], [3, 3, 2, 1])[0]),
         "hp": max(8, round(max_hp * r.uniform(0.35, 1.0))), "max_hp": max_hp, "gold": r.randint(0, 400),
     }
+    scenario["relics"] = fixed + [x for x in scenario["relics"] if x not in fixed]
+    return scenario
 
 
 def main() -> None:

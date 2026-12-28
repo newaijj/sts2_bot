@@ -219,12 +219,12 @@ pub fn find_class(p: &Pending, key: &str) -> Option<usize> {
     p.d.members.iter().position(|m| { let k = &p.d.keys[m[0]]; k == key || is_end_turn(k) && is_end_turn(key) })
 }
 
-struct Roller<'a> { nets: &'a Nets, fight: &'a Fight, p: &'a Pending, max_hp: i64 }
+struct Roller<'a> { nets: &'a Nets, fight: &'a Fight, p: &'a Pending, max_hp: i64, peek: bool }
 
 impl<'a> Roller<'a> {
-    fn new(nets: &'a Nets, fight: &'a Fight) -> R<Self> {
+    fn new(nets: &'a Nets, fight: &'a Fight, peek: bool) -> R<Self> {
         let p = fight.pending().ok_or("rollouts: the fight is over")?;
-        Ok(Self { nets, fight, p, max_hp: i64::from(fight.base.rm.run_state.max_hp) })
+        Ok(Self { nets, fight, p, max_hp: i64::from(fight.base.rm.run_state.max_hp), peek })
     }
 
     fn go(&self, cs: &mut CombatState, ilog: &mut IntentLog) -> R<Stop> {
@@ -232,10 +232,11 @@ impl<'a> Roller<'a> {
         advance(cs, ilog, b.room, b.act, b.floor, self.max_hp, MAX_SEARCH_STEPS)
     }
 
-    /// The fight after `class` in the world of `seed`.
+    /// The fight after `class` in the world of `seed`, or in the real one if
+    /// peeking.
     fn branch(&self, class: usize, seed: u64, line: usize) -> R<Branch> {
         let mut cs = self.fight.cs.clone();
-        sts2_core::blindfold::blindfold_root(&mut cs, seed);
+        if !self.peek { sts2_core::blindfold::blindfold_root(&mut cs, seed); }
         let mut ilog = self.fight.ilog.clone();
         apply_legal(&mut cs, &self.p.d.actions, self.p.d.members[class][0])?;
         let stop = self.go(&mut cs, &mut ilog)?;
@@ -272,9 +273,10 @@ impl<'a> Roller<'a> {
 ///
 /// `blindfold_root` redraws everything the player cannot see (draw order and
 /// every random stream) from the world's seed, so no line is judged on hidden
-/// information.
-pub fn rollouts(nets: &Nets, fight: &Fight, base: &Baseline, prices: &Prices, lines: &[&Line], seeds: &[u64], max_steps: usize, evals: &mut usize) -> R<Vec<Vec<End>>> {
-    let r = Roller::new(nets, fight)?;
+/// information. `peek` skips that and plays in the real world: only for
+/// measuring what knowing the future would be worth.
+pub fn rollouts(nets: &Nets, fight: &Fight, peek: bool, base: &Baseline, prices: &Prices, lines: &[&Line], seeds: &[u64], max_steps: usize, evals: &mut usize) -> R<Vec<Vec<End>>> {
+    let r = Roller::new(nets, fight, peek)?;
     let mut br = Vec::with_capacity(lines.len() * seeds.len());
     for (i, l) in lines.iter().enumerate() {
         for &s in seeds { br.push(r.branch(l.class, s, i)?); }
@@ -301,8 +303,8 @@ pub fn rollouts(nets: &Nets, fight: &Fight, base: &Baseline, prices: &Prices, li
 /// flattened by each of `temps`, in the one world of `seed`. Lines that reach
 /// the same state as an earlier one, or as the network's own play after one of
 /// the moves in `known`, are left out.
-pub fn sample_lines(nets: &Nets, fight: &Fight, probs: &[f64], known: &[usize], temps: &[f64], seed: u64, evals: &mut usize) -> R<Vec<Line>> {
-    let r = Roller::new(nets, fight)?;
+pub fn sample_lines(nets: &Nets, fight: &Fight, peek: bool, probs: &[f64], known: &[usize], temps: &[f64], seed: u64, evals: &mut usize) -> R<Vec<Line>> {
+    let r = Roller::new(nets, fight, peek)?;
     let round = fight.cs.round;
     let mut z = seed;
     let mut unit = || { z = z.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407); (z >> 33) as f64 / (1u64 << 31) as f64 };
