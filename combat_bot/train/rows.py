@@ -71,9 +71,10 @@ class Rows:
         out["cont"] = c.reshape(-1, N_CONT)
         return out
 
-    def batch(self, idx: np.ndarray) -> tuple[dict[str, np.ndarray], np.ndarray, np.ndarray]:
-        """`(row batch for ppo.e2e.net.to_batch, target probabilities, edges)`,
-        the last two `[rows, classes]` padded with zeros."""
+    def batch(self, idx: np.ndarray) -> tuple[dict[str, np.ndarray], np.ndarray, np.ndarray, np.ndarray]:
+        """`(row batch for ppo.e2e.net.to_batch, target probabilities, raw
+        measured edges, the generating network's probabilities)`, the last three
+        `[rows, classes]` padded with zeros."""
         rs = [self.read(int(i)) for i in idx]
         b = len(rs)
         cat = lambda k: np.concatenate([r[k] for r in rs])  # noqa: E731
@@ -86,16 +87,19 @@ class Rows:
         rb.update(pcat=np.zeros((0, N_CAT), np.int16), pcont=np.zeros((0, N_CONT), np.float16), psec=np.zeros(0, np.uint8),
                   ppool_tok=np.zeros(0, np.uint16), ppool_vid=np.zeros(0, np.uint16), ppool_w=np.zeros(0, np.float16))
         a = int(rb["n_classes"].max())
-        target, edge = np.zeros((b, a), np.float32), np.zeros((b, a), np.float32)
+        target, edge, prior = (np.zeros((b, a), np.float32) for _ in range(3))
         for i, r in enumerate(rs):
             n = len(r["probs"])
             e = np.zeros(n)
             if len(r["e_cls"]):
-                e[r["e_cls"].astype(int)] = shrink(r["e_n"], r["e_mean"], r["e_se"])
+                k = r["e_cls"].astype(int)
+                e[k] = shrink(r["e_n"], r["e_mean"], r["e_se"])
+                edge[i, k] = r["e_mean"]
+            prior[i, :n] = r["probs"]
             z = np.log(np.clip(r["probs"], 1e-9, 1)) + e / TAU
             z = np.exp(z - z.max())
-            target[i, :n], edge[i, :n] = z / z.sum(), e
-        return rb, target, edge
+            target[i, :n] = z / z.sum()
+        return rb, target, edge, prior
 
 
 def shrink(n: np.ndarray, mean: np.ndarray, se: np.ndarray) -> np.ndarray:

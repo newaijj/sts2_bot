@@ -14,7 +14,7 @@ data = Rows(sys.argv[1:2])
 net, _ = N.load_checkpoint(BASE)
 net.load_state_dict(read_e2ew(UP / "data/e2e/allchar_e2e_d11000_ema0999.e2ew")[1], strict=False)
 idx = np.arange(min(len(data), 512))
-rb, _, _ = data.batch(idx)
+rb, *_ = data.batch(idx)
 for dev in ("cpu", "mps"):
     with torch.no_grad():
         p = torch.softmax(net.to(dev).policy(N.to_batch(rb, dev)).float(), -1).cpu().numpy()

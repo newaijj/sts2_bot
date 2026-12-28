@@ -37,3 +37,28 @@ B is within two standard errors of zero it is a null at this sample size.
 **Decision.** A passes: generate the next round of fights with the trained
 network. A fails: look at the labels before generating more. The test panel is
 used once, at the end, for the final player against the published network.
+
+## Result (2026-12-28)
+
+4,000 fights gave 54,204 decisions, 40,034 of them searched. Three networks, 4
+epochs each (about 10 minutes on the Mac's GPU), scored alone on the `greedy`
+panel against the published network:
+
+| network | win rate difference | utility difference |
+|---|---|---|
+| `edge` loss, learning rate 1e-4 | -0.2 points (0.2) | -0.000 (0.002) |
+| `edge` loss, learning rate 3e-5 | -0.1 points (0.2) | +0.001 (0.001) |
+| `target` loss, learning rate 1e-4 | +0.0 points (0.2) | +0.001 (0.001) |
+
+**A fails: a null.** Any gain is smaller than about 0.004, against 0.044 for
+search itself. B was not run and the test panel is untouched.
+
+**Looking at the labels, as planned.** On held-out fights the best network gains
+at most 0.0004 of utility per searched decision, where search gains about 0.004.
+Training loss keeps falling while the held-out gain does not, so the networks
+learn these fights and not a general lesson. The published network has seen
+about 11 billion decisions. Its remaining mistakes look specific to a position:
+play-time search finds them, 40,000 examples do not teach them.
+
+**Decision.** No second round of data for now. Work moves to play-time search,
+which is where the gain is.

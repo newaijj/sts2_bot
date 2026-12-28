@@ -2,9 +2,17 @@
 
     train.py OUT_DIR ROWS.bin [ROWS.bin ...] [--init FILE.e2ew] [--epochs 2] ...
 
-Loss: cross-entropy to the target of `rows.py` (the network's own preference,
-shifted by each move's measured edge). Unsearched decisions keep the old
-preference as their target, which holds the network in place elsewhere. Rows are
+Two losses for searched decisions:
+
+- `target`: cross-entropy to the target of `rows.py` (the old preference shifted
+  by each move's measured edge, after shrinking uncertain edges).
+- `edge`: raise the measured edge of the moves the network would play, minus
+  `--tau` times the divergence from the old preference. It is linear in the
+  measurements, so their noise averages out over decisions instead of having to
+  be shrunk away one at a time.
+
+Unsearched decisions keep the old preference as their target, which holds the
+network in place elsewhere. Rows are
 split by fight, so validation fights are never trained on. Writes
 `net.e2ew` (weights averaged over training) and `log.json`.
 """
@@ -60,6 +68,9 @@ def main() -> None:
     ap.add_argument("--lr", type=float, default=3e-5)
     ap.add_argument("--wd", type=float, default=0.01)
     ap.add_argument("--val", type=float, default=0.05)
+    ap.add_argument("--loss", choices=["target", "edge"], default="edge")
+    ap.add_argument("--tau", type=float, default=0.02)
+    ap.add_argument("--clip", type=float, default=1.0)
     ap.add_argument("--device", default="mps")
     ap.add_argument("--seed", type=int, default=0)
     a = ap.parse_args()
@@ -82,33 +93,49 @@ def main() -> None:
     print(f"{len(data)} rows ({int(data.searched.sum())} searched) from {len(fights)} fights; {len(val)} rows held out; {steps} steps", flush=True)
     opt = torch.optim.AdamW(params, lr=a.lr, weight_decay=a.wd, betas=(0.9, 0.98))
 
-    def forward(idx: np.ndarray) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-        # Similar lengths together would pad less, but batches are small.
-        rb, tgt, edge = data.batch(idx)
+    def forward(idx: np.ndarray) -> tuple[torch.Tensor, ...]:
+        rb, *rest = data.batch(idx)
         b = N.to_batch(rb, a.device, len_buckets=None, opt_buckets=None, pool_buckets=None, priv_buckets=None, ppool_buckets=None)
         logp = torch.log_softmax(net.policy(b).float(), -1).clamp(min=-30)
-        return logp, torch.from_numpy(tgt).to(a.device), torch.from_numpy(edge).to(a.device)
+        return logp, *(torch.from_numpy(x).to(a.device) for x in rest)
+
+    def losses(idx: np.ndarray) -> torch.Tensor:
+        logp, tgt, edge, prior = forward(idx)
+        if a.loss == "target":
+            return -(tgt * logp).sum(-1)
+        p = logp.exp()
+        # Padded classes have probability zero on both sides.
+        kl = (p * (logp - prior.clamp(min=1e-9).log()) * (prior > 0)).sum(-1)
+        hold = -(prior * logp).sum(-1)
+        seen = torch.from_numpy(data.searched[idx]).to(a.device)
+        return torch.where(seen, kl - (p * edge).sum(-1) / a.tau, hold)
 
     @torch.no_grad()
     def evaluate(state: dict[str, torch.Tensor] | None = None) -> dict[str, float]:
-        """On held-out searched rows: the excess loss over the target's own
-        entropy, and the measured edge of the top move over the first network's."""
+        """On searched rows of held-out fights: the raw measured edge of the top
+        move over the old network's, per decision, with its standard error over
+        fights; how often the top move changed; and the divergence."""
         keep = None
         if state is not None:
             keep = {k: v.detach().clone() for k, v in net.state_dict().items() if k in state}
             net.load_state_dict(state, strict=False)
         net.eval()
-        kl, gain, n = 0.0, 0.0, 0
         v = val[data.searched[val]]
+        gain, soft, moved, kl = [], [], [], []
         for i in range(0, len(v), 512):
-            logp, tgt, edge = forward(v[i : i + 512])
-            kl += float((tgt * (tgt.clamp(min=1e-9).log() - logp)).sum())
-            gain += float(edge.gather(1, logp.argmax(-1, keepdim=True)).sum())
-            n += len(tgt)
+            logp, _, edge, prior = forward(v[i : i + 512])
+            top = logp.argmax(-1, keepdim=True)
+            gain.append(edge.gather(1, top)[:, 0].cpu())
+            soft.append(((logp.exp() - prior) * edge).sum(-1).cpu())
+            moved.append((top[:, 0] != prior.argmax(-1)).float().cpu())
+            kl.append((prior * (prior.clamp(min=1e-9).log() - logp)).sum(-1).cpu())
         if keep is not None:
             net.load_state_dict(keep, strict=False)
         net.train()
-        return {"kl": kl / max(n, 1), "edge": gain / max(n, 1)}
+        g, f = torch.cat(gain).numpy(), data.fight[v]
+        _, inv = np.unique(f, return_inverse=True)
+        se = float(np.sqrt((np.bincount(inv, g - g.mean()) ** 2).sum()) / len(g))
+        return {"edge": float(g.mean()), "se": se, "soft_edge": float(torch.cat(soft).mean()), "moved": float(torch.cat(moved).mean()), "kl": float(torch.cat(kl).mean())}
 
     log = [{"step": 0, **evaluate()}]
     print(log[-1], flush=True)
@@ -117,11 +144,10 @@ def main() -> None:
     for s in range(steps):
         for g in opt.param_groups:
             g["lr"] = a.lr * min(1.0, (s + 1) / 100) * (0.1 + 0.9 * 0.5 * (1 + np.cos(np.pi * s / steps)))
-        logp, tgt, _ = forward(order[s * a.batch : (s + 1) * a.batch])
-        loss = -(tgt * logp).sum(-1).mean()
+        loss = losses(order[s * a.batch : (s + 1) * a.batch]).mean()
         opt.zero_grad(set_to_none=True)
         loss.backward()
-        torch.nn.utils.clip_grad_norm_(params, 1.0)
+        torch.nn.utils.clip_grad_norm_(params, a.clip)
         opt.step()
         decay = min(0.998, (s + 1) / (s + 10))
         with torch.no_grad():
