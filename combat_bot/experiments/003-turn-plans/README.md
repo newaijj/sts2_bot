@@ -33,3 +33,26 @@ comparator, and the win rate not more than two below. Comparisons: `wide` and
 test panel. If neither passes, `strong` stays and goes to the test panel: more
 search of this kind has stopped paying, and the rollouts' own quality is the
 next thing to work on.
+
+
+## Result (2026-12-28)
+
+400 fights each, no errors. Per-fight results are in `results.jsonl`; `strong`
+is in 001's.
+
+| player | win rate | utility | HP change when it wins | utility against `strong` (se) | one thread, s a fight |
+|---|---|---|---|---|---|
+| `strong` | 77.0% | 0.689 | -14.7 | | 30 |
+| `wide` | 76.8% | 0.690 | -14.0 | +0.001 (0.008) | 79 |
+| `plans` | 77.0% | 0.695 | -13.6 | +0.006 (0.009) | 85 |
+
+`plans` against `wide`: +0.005 (0.008), win rate +0.2 points (1.0).
+
+**Null, both arms.** Two and a half times the compute of `strong` bought no
+gain this panel can see, whether spent on more worlds or on whole turns. The
+two arms cost about the same as each other, but more than the 45 s planned: the
+fights used for calibration were shorter than the panel's.
+
+`strong` stays the player and goes to the test panel (004). By the decision
+above, more search of this kind has stopped paying. The option stays in the
+engine, off by default.
