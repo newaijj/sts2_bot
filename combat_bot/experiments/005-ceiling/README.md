@@ -22,3 +22,28 @@ missing skill and part luck, and this run cannot split the two.
 8 points of what these fights allow, and Ironclad work stops in favour of the
 other characters. If it wins more, the room may be real, and improving the
 network the rollouts use (training on fights like these) is worth trying.
+
+
+## Result (2026-12-28)
+
+400 fights, no errors. Per-fight results are in `results.jsonl`; `net` and
+`strong` are in 001's.
+
+| player | win rate | utility | bosses | elites | normal |
+|---|---|---|---|---|---|
+| `net` | 71.8% | 0.628 | 37.5% | 76.8% | 91.4% |
+| `strong` | 77.0% | 0.689 | 47.5% | 80.0% | 94.6% |
+| `peek` (cheats) | 85.0% | 0.780 | 60.8% | 90.5% | 97.8% |
+
+`peek` against `strong`: +8.0 points (1.4), utility +0.091 (0.012). It wins 33
+fights that `strong` loses and loses 1 that `strong` wins. 59 fights are won by
+none of the players.
+
+The win rate landed exactly on the 85% line of the decision, so the rule does
+not pick a side. What it does say: about 15% of these fights look lost even with
+the future known, and `strong` has closed 40% of the way from the network to
+that ceiling. The remaining 8 points are an upper estimate of what better play
+could add, since part of them is luck that no honest player can have.
+
+`peek` is not a perfect ceiling: in 34 fights `strong` ended with a higher
+utility, so its own search misses lines too.
