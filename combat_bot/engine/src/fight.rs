@@ -234,7 +234,7 @@ pub struct Line { pub class: usize, pub tail: Vec<String> }
 
 struct Branch { cs: CombatState, ilog: IntentLog, stop: Stop, steps: usize, line: usize, at: usize }
 
-fn is_end_turn(key: &str) -> bool { key.starts_with("[\"end") }
+fn is_end_turn(key: &str) -> bool { key.starts_with("[\"END_TURN") }
 
 /// The offered class a planned move means. Ending the turn is numbered by its
 /// place in the list, which differs between hands.

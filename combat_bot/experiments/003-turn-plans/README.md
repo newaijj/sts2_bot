@@ -56,3 +56,11 @@ fights used for calibration were shorter than the panel's.
 `strong` stays the player and goes to the test panel (004). By the decision
 above, more search of this kind has stopped paying. The option stays in the
 engine, off by default.
+
+**Correction, later the same day.** The engine did not recognise a planned end
+of turn when it had another number in the new hand (it looked for `end`, the
+key is `END_TURN`). The network then played on from there, in the playouts and
+in the real fight alike. On 10 of the panel's fights this hit 802 of 7,730
+planned turn endings (10%), and with the fix 9 of the 10 fights end the same
+and one ends 0.015 higher. The `plans` arm is being rerun in full with the fix
+(`plans-fixed`), under the same read rule, before its null is trusted.

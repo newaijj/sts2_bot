@@ -45,6 +45,13 @@ impl Default for Config {
     }
 }
 
+impl Config {
+    /// The best player so far (`strong` in the experiments).
+    pub fn player() -> Self {
+        Self { p_skip: 0.99, p_skip_hard: 0.9999, top_m: 6, rounds: vec![8, 8, 16], ..Self::default() }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, Serialize)]
 pub struct Stats { pub decisions: usize, pub searched: usize, pub flips: usize, pub planned: usize, pub rollouts: usize, pub evals: usize }
 
