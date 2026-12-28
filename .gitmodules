@@ -1,3 +1,7 @@
 [submodule "sts2-cli-bot"]
 	path = sts2-cli-bot
 	url = https://github.com/newaijj/sts2-cli-bot
+[submodule "combat_bot/third_party/spire-mentor"]
+	path = combat_bot/third_party/spire-mentor
+	url = https://github.com/tfriedel/spire-mentor.git
+	shallow = true
